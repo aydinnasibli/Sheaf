@@ -28,7 +28,7 @@ struct SheafApp: App {
         // Copies of one file could give two PDFs the same highlight IDs
         // before Sheaf checked; each highlight gets its own again.
         library.repairDuplicateHighlightIDs()
-        let workspace = Workspace(library: library)
+        let workspace = Workspace(library: library, preloadsTabs: !Self.isRunningTests)
         if !Self.isRunningTests {
             workspace.restore()
             // Read PDFs' text in the background, so the library's search finds words inside them.

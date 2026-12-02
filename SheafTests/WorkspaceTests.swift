@@ -178,7 +178,7 @@ struct WorkspaceTests {
         workspace.open(first)
         workspace.open(second)
 
-        let relaunched = Workspace(library: store, preferences: preferences)
+        let relaunched = Workspace(library: store, preferences: preferences, preloadsTabs: true)
         relaunched.restore()
 
         #expect(relaunched.documents.map(\.id) == [first.id, second.id])
@@ -187,6 +187,7 @@ struct WorkspaceTests {
         #expect(relaunched.documents.map(\.hasStartedLoading) == [false, true])
         // …then the other tab loads in the background, ready when it's clicked.
         try await waitUntil { relaunched.documents[0].hasStartedLoading }
+        await relaunched.finishPreloading()
         await finishLoading(workspace, relaunched)
     }
 }

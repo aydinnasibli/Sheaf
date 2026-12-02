@@ -89,9 +89,15 @@ final class Workspace {
     private static let selectedKey = "selectedDocument"
     private static let windowedKey = "windowedDocuments"
 
-    init(library: LibraryStore, preferences: UserDefaults = .standard) {
+    /// Whether the other tabs load in the background (see `preloadTabs`).
+    /// On in the app. Off in tests unless they ask, so no PDF is still
+    /// loading after a test, once its library is gone.
+    @ObservationIgnored private let preloadsTabs: Bool
+
+    init(library: LibraryStore, preferences: UserDefaults = .standard, preloadsTabs: Bool = false) {
         self.library = library
         self.preferences = preferences
+        self.preloadsTabs = preloadsTabs
     }
 
     var selectedDocument: OpenDocument? {
@@ -259,7 +265,7 @@ final class Workspace {
     /// background, one at a time, so switching to one shows it at once,
     /// without a moment of loading and the header changing as it ends.
     private func preloadTabs() {
-        guard preloading == nil else { return }
+        guard preloadsTabs, preloading == nil else { return }
         preloading = Task { [weak self] in
             await self?.selectedDocument?.waitUntilLoaded()
             while !Task.isCancelled, let next = self?.documents.first(where: { $0.preloadIfOnThisMac() }) {
@@ -267,6 +273,11 @@ final class Workspace {
             }
             self?.preloading = nil
         }
+    }
+
+    /// Waits until the tabs loading in the background have loaded.
+    func finishPreloading() async {
+        await preloading?.value
     }
 
     /// Cycles library → open PDFs → library (Control-Tab).
