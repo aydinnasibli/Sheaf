@@ -45,7 +45,9 @@ struct ReaderScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(minHeight: 480)
+        // The window keeps its own smallest size (see `ReaderWindow`); in the
+        // main window the reader fits under the tabs within it.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
         .navigationTitle(document.title)
         .toolbar {

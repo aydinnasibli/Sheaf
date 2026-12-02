@@ -240,7 +240,8 @@ struct PDFActionsTests {
         workspace.remove([paper.id], undoManager: nil)
 
         #expect(workspace.documents.map(\.id) == [other.id])
-        #expect(workspace.isShowingLibrary)
+        // Closed as its tab's × closes it: the tab beside it comes on screen.
+        #expect(workspace.selectedID == other.id)
         #expect(preferences.stringArray(forKey: "openDocuments") == [other.id.uuidString])
         // A reader still holding the closed PDF shows its last title.
         #expect(document.title == "Paper")

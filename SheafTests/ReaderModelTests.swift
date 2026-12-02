@@ -159,6 +159,52 @@ struct ReaderModelTests {
         #expect(!model.canGoBack)
     }
 
+    @Test func doneTakesAwayTheMatchItShowed() async throws {
+        let model = ReaderModel(document: TestPDF.make(pages: ["The quick brown fox"]), entry: nil, store: nil, fileURL: nil)
+        model.isSearchBarVisible = true
+        try await search(model, for: "fox")
+        #expect(model.pdfView.currentSelection?.string == "fox")
+
+        model.closeSearch()
+
+        // Not left in the page in the find color, looking like a highlight.
+        #expect(model.pdfView.currentSelection == nil)
+    }
+
+    @Test func aNewWordTakesAwayTheMatchOfTheOldOne() async throws {
+        let model = ReaderModel(document: TestPDF.make(pages: ["The quick brown fox"]), entry: nil, store: nil, fileURL: nil)
+        try await search(model, for: "fox")
+        #expect(model.pdfView.currentSelection?.string == "fox")
+
+        try await search(model, for: "wolf")
+
+        #expect(model.pdfView.currentSelection == nil)
+    }
+
+    @Test func doneKeepsTextSelectedAfterTheSearch() async throws {
+        let model = ReaderModel(document: TestPDF.make(pages: ["The quick brown fox"]), entry: nil, store: nil, fileURL: nil)
+        try await search(model, for: "fox")
+        // She selects other words while the search is still open.
+        model.pdfView.currentSelection = try #require(model.document.findString("quick", withOptions: []).first)
+
+        model.closeSearch()
+
+        #expect(model.pdfView.currentSelection?.string == "quick")
+    }
+
+    @Test func pickingAHighlighterGivesThePagesItsPointer() {
+        let model = ReaderModel(document: TestPDF.make(pages: ["fox"]), entry: nil, store: nil, fileURL: nil)
+
+        model.choosePen(.question)
+        #expect(model.pdfView.pen == .question)
+        model.choosePen(.question)
+        #expect(model.pdfView.pen == nil, "Clicking it again puts it down")
+
+        let cursor = PenCursor.cursor(for: .definition)
+        #expect(cursor.hotSpot == NSPoint(x: PenCursor.diameter / 2, y: PenCursor.diameter / 2), "It points from its middle")
+        #expect(cursor === PenCursor.cursor(for: .definition), "Made once per color")
+    }
+
     @Test func snippetShowsTheLineWithTheMatchInBold() async throws {
         let model = ReaderModel(document: TestPDF.make(pages: ["The quick brown fox"]), entry: nil, store: nil, fileURL: nil)
         try await search(model, for: "brown")

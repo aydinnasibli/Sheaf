@@ -222,13 +222,26 @@ final class Workspace {
         persist()
     }
 
+    /// Closes every PDF in the main window but this one, which comes on screen.
+    func closeOthers(than id: UUID) {
+        // First, so no other PDF comes on screen (and loads) on the way.
+        select(id)
+        for other in documents.map(\.id) where other != id {
+            close(other)
+        }
+    }
+
     /// Closes a PDF, saving first. If it was on screen in the main window,
-    /// the library comes back; if it was in its own window, that closes.
+    /// the tab beside it comes on screen, as in Safari: the next one, or the
+    /// one before it, or the library if it was the last. If it was in its
+    /// own window, that closes.
     func close(_ id: UUID) {
         if let index = documents.firstIndex(where: { $0.id == id }) {
             documents[index].close()
             documents.remove(at: index)
-            if selectedID == id { selectedID = nil }
+            if selectedID == id {
+                selectedID = documents.indices.contains(index) ? documents[index].id : documents.last?.id
+            }
         } else if let index = windowedDocuments.firstIndex(where: { $0.id == id }) {
             windowedDocuments[index].close()
             windowedDocuments.remove(at: index)

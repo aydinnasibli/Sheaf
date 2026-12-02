@@ -33,6 +33,12 @@ struct WorkspaceTests {
         }
     }
 
+    private func finishLoading(_ documents: [OpenDocument]) async {
+        for document in documents {
+            await document.waitUntilLoaded()
+        }
+    }
+
     @Test func openingShowsThePDFAndBackShowsTheLibrary() async throws {
         let workspace = Workspace(library: store, preferences: preferences)
         let paper = try entry(named: "Paper")
@@ -100,9 +106,69 @@ struct WorkspaceTests {
 
         workspace.open(first)
         workspace.isFocusMode = true
+        let opened = workspace.documents
+        // Closing it shows the other PDF, still in focus mode; closing the
+        // last one returns to the library, which ends it.
         workspace.close(first.id)
+        #expect(workspace.selectedID == second.id)
+        #expect(workspace.isFocusMode)
+        workspace.close(second.id)
         #expect(!workspace.isFocusMode)
-        await finishLoading(workspace)
+        await finishLoading(opened)
+    }
+
+    @Test func closingThePDFOnScreenShowsTheTabBesideIt() async throws {
+        let workspace = Workspace(library: store, preferences: preferences)
+        let first = try entry(named: "First")
+        let second = try entry(named: "Second")
+        let third = try entry(named: "Third")
+        workspace.open(first)
+        workspace.open(second)
+        workspace.open(third)
+        let opened = workspace.documents
+        workspace.select(second.id)
+
+        // The next tab, as in Safari…
+        workspace.close(second.id)
+        #expect(workspace.selectedID == third.id)
+        // …or the one before it, if it was the last…
+        workspace.close(third.id)
+        #expect(workspace.selectedID == first.id)
+        // …or the library, once no PDF is left.
+        workspace.close(first.id)
+        #expect(workspace.isShowingLibrary)
+        await finishLoading(opened)
+    }
+
+    @Test func closingAPDFThatIsNotOnScreenKeepsTheOneThatIs() async throws {
+        let workspace = Workspace(library: store, preferences: preferences)
+        let first = try entry(named: "First")
+        let second = try entry(named: "Second")
+        workspace.open(first)
+        workspace.open(second)
+        let opened = workspace.documents
+
+        workspace.close(first.id)
+
+        #expect(workspace.selectedID == second.id)
+        await finishLoading(opened)
+    }
+
+    @Test func closeOtherPDFsKeepsOnlyThatOne() async throws {
+        let workspace = Workspace(library: store, preferences: preferences)
+        let first = try entry(named: "First")
+        let second = try entry(named: "Second")
+        let third = try entry(named: "Third")
+        workspace.open(first)
+        workspace.open(second)
+        workspace.open(third)
+        let opened = workspace.documents
+
+        workspace.closeOthers(than: second.id)
+
+        #expect(workspace.documents.map(\.id) == [second.id])
+        #expect(workspace.selectedID == second.id)
+        await finishLoading(opened)
     }
 
     @Test func openPDFsAreReopenedNextLaunch() async throws {

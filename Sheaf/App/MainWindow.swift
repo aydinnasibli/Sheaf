@@ -10,12 +10,18 @@ struct MainWindow: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Group {
-            if let document = workspace.selectedDocument {
-                ReaderScreen(document: document)
-                    .id(document.id)
-            } else {
-                LibraryScreen()
+        VStack(spacing: 0) {
+            // Tabs while PDFs are open, except in focus mode: only the page then.
+            if !workspace.documents.isEmpty && !workspace.isFocusMode {
+                OpenTabs()
+            }
+            Group {
+                if let document = workspace.selectedDocument {
+                    ReaderScreen(document: document)
+                        .id(document.id)
+                } else {
+                    LibraryScreen()
+                }
             }
         }
         // Closing the main window keeps its PDFs open, for when it comes back.

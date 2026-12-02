@@ -103,8 +103,11 @@ final class ReaderModel {
 
     // MARK: Highlight state
 
-    /// The highlighter in use. While one is picked, selecting text highlights it.
-    var activePen: HighlightKind?
+    /// The highlighter in use. While one is picked, selecting text highlights
+    /// it, and the pointer over the pages is a dot of its color.
+    var activePen: HighlightKind? {
+        didSet { pdfView.pen = activePen }
+    }
     private(set) var highlights: [HighlightRecord] = []
     /// Kinds shown in the Highlights panel. Empty means all.
     var panelFilter = Set<HighlightKind>()
@@ -245,6 +248,9 @@ final class ReaderModel {
     /// away from there, showing another match adds no place to Back: Back
     /// returns to where she was before the search, not to each match.
     @ObservationIgnored private var searchLanding: PDFDestination?
+    /// The match search selected in the page, in the find color. It goes
+    /// when the search does, so it isn't left looking like a highlight.
+    @ObservationIgnored private var shownMatch: PDFSelection?
     @ObservationIgnored private var lastResultsUpdate = ContinuousClock.now
     /// Snippets made so far; each is made when its row first shows.
     @ObservationIgnored private var snippets: [MatchKey: AttributedString] = [:]
@@ -1187,6 +1193,7 @@ final class ReaderModel {
         firstMatchFromPage = nil
         hasMoreResults = false
         pdfView.highlightedSelections = nil
+        clearShownMatch()
         markRecognizedMatches()
 
         guard !query.isEmpty else {
@@ -1224,7 +1231,9 @@ final class ReaderModel {
                 moved = pdfView.reveal(selection.bounds(for: page), on: page, coveredHeight: FindBar.coveredHeight)
             }
             pdfView.setCurrentSelection(selection, animate: true)
+            shownMatch = selection
         case .recognized(let rect, _):
+            clearShownMatch()
             pdfView.clearSelection()
             if let page = document.page(at: result.pageIndex) {
                 moved = pdfView.reveal(rect, on: page, coveredHeight: FindBar.coveredHeight)
@@ -1237,6 +1246,19 @@ final class ReaderModel {
             searchLanding = pdfView.currentDestination
         }
         markRecognizedMatches()
+    }
+
+    /// Takes away the match search selected, unless she has selected
+    /// something else since.
+    private func clearShownMatch() {
+        defer { shownMatch = nil }
+        guard let shownMatch, let page = shownMatch.pages.first,
+              let current = pdfView.currentSelection, current.pages.first == page,
+              current.string == shownMatch.string
+        else { return }
+        let shown = shownMatch.bounds(for: page), now = current.bounds(for: page)
+        guard abs(shown.minX - now.minX) < 1, abs(shown.minY - now.minY) < 1 else { return }
+        pdfView.clearSelection()
     }
 
     private static func isSamePlace(_ one: PDFDestination, _ other: PDFDestination) -> Bool {

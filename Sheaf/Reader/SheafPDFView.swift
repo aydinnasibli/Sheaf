@@ -28,12 +28,91 @@ final class SheafPDFView: PDFView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        pageOverlayViewProvider = recognizedMatches
+        setUp()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
+        setUp()
+    }
+
+    private func setUp() {
         pageOverlayViewProvider = recognizedMatches
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(selectionDidChange), name: .PDFViewSelectionChanged, object: self
+        )
+    }
+
+    // MARK: Painting with a highlighter
+
+    /// The picked highlighter, if any. Over the pages the pointer is then a
+    /// dot of its color, and text being selected with the mouse shows in
+    /// it, as if painted.
+    var pen: HighlightKind? {
+        didSet {
+            guard pen != oldValue else { return }
+            refreshCursor()
+        }
+    }
+
+    /// Set while PDFKit follows the mouse selecting text, inside `mouseDown`.
+    private var isSelectingWithMouse = false
+    private var isPainting = false
+
+    /// PDFKit changes the selection as the mouse moves; with a highlighter
+    /// picked, it's shown in the highlighter's color.
+    @objc private func selectionDidChange() {
+        guard isSelectingWithMouse, !isPainting, let pen, let selection = currentSelection else { return }
+        isPainting = true
+        defer { isPainting = false }
+        selection.color = pen.pageColor
+        setCurrentSelection(selection, animate: false)
+    }
+
+    /// The cursor for the point in the window: the highlighter's dot over
+    /// the pages, or nil to leave PDFKit's own (and the crosshair for boxes).
+    private func penCursor(at locationInWindow: NSPoint) -> NSCursor? {
+        guard let pen, !showsBoxCursor, isUncovered(locationInWindow) else { return nil }
+        let point = convert(locationInWindow, from: nil)
+        guard page(for: point, nearest: false) != nil else { return nil }
+        return PenCursor.cursor(for: pen)
+    }
+
+    /// Whether the point is on the page view, not on something shown over
+    /// it (the find bar, the Back button). PDFKit hears the mouse move over
+    /// those too.
+    private func isUncovered(_ locationInWindow: NSPoint) -> Bool {
+        guard let frameView = window?.contentView?.superview,
+              let hit = frameView.hitTest(locationInWindow)
+        else { return false }
+        return hit === self || hit.isDescendant(of: self)
+    }
+
+    /// Shows the right pointer now, without waiting for the mouse to move:
+    /// when a highlighter is picked or put down with a key.
+    private func refreshCursor() {
+        guard let window,
+              let event = NSEvent.mouseEvent(
+                with: .mouseMoved, location: window.mouseLocationOutsideOfEventStream,
+                modifierFlags: NSEvent.modifierFlags, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
+              ),
+              bounds.contains(convert(event.locationInWindow, from: nil)),
+              isUncovered(event.locationInWindow)
+        else { return }
+        mouseMoved(with: event)
+        // With the highlighter put down, PDFKit may think its own pointer
+        // still shows: if the dot does, put back the one PDFKit would show.
+        guard pen == nil, PenCursor.isPenCursor(NSCursor.current) else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let word = page(for: point, nearest: false).flatMap { $0.selectionForWord(at: convert(point, to: $0)) }
+        let isOnText = !(word?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        (isOnText ? NSCursor.iBeam : NSCursor.arrow).set()
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        super.cursorUpdate(with: event)
+        penCursor(at: event.locationInWindow)?.set()
     }
     /// Esc in the page. Return true if it was used (it ends focus mode).
     var onEscape: (() -> Bool)?
@@ -66,7 +145,13 @@ final class SheafPDFView: PDFView {
         let isPlainClick = event.clickCount == 1 && link == nil
             && event.modifierFlags.isDisjoint(with: [.control, .command, .shift])
         clickStart = isPlainClick ? event.locationInWindow : nil
+        // The highlighter's dot stays while painting.
+        let cursor = penCursor(at: event.locationInWindow)
+        cursor?.push()
+        isSelectingWithMouse = pen != nil
         super.mouseDown(with: event)
+        isSelectingWithMouse = false
+        if cursor != nil { NSCursor.pop() }
         // PDFView tracks text-selection drags inside mouseDown, so the mouse
         // may already be up by the time it returns.
         if NSEvent.pressedMouseButtons & 1 == 0 {
@@ -164,7 +249,11 @@ final class SheafPDFView: PDFView {
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         showsBoxCursor = boxStart(for: event) != nil
-        if showsBoxCursor { NSCursor.crosshair.set() }
+        if showsBoxCursor {
+            NSCursor.crosshair.set()
+        } else {
+            penCursor(at: event.locationInWindow)?.set()
+        }
     }
 
     /// Pressing or letting go of Option switches the crosshair on and off.
@@ -174,12 +263,13 @@ final class SheafPDFView: PDFView {
         let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
         guard bounds.contains(point), let page = page(for: point, nearest: false) else { return }
         let isBox = boxHighlightKind?(page, convert(point, to: page), event.modifierFlags) != nil
+        let wasBox = showsBoxCursor
+        showsBoxCursor = isBox
         if isBox {
             NSCursor.crosshair.set()
-        } else if showsBoxCursor {
-            NSCursor.arrow.set()
+        } else if wasBox {
+            (penCursor(at: window.mouseLocationOutsideOfEventStream) ?? .arrow).set()
         }
-        showsBoxCursor = isBox
     }
 
     override func keyDown(with event: NSEvent) {
