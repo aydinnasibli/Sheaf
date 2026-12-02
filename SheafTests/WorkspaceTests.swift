@@ -183,10 +183,10 @@ struct WorkspaceTests {
 
         #expect(relaunched.documents.map(\.id) == [first.id, second.id])
         #expect(relaunched.selectedID == second.id)
-        // Only the PDF on screen loads; the other waits until it's shown.
+        // The PDF on screen loads first, so Sheaf opens quickly…
         #expect(relaunched.documents.map(\.hasStartedLoading) == [false, true])
-        relaunched.select(first.id)
-        #expect(relaunched.documents[0].hasStartedLoading)
+        // …then the other tab loads in the background, ready when it's clicked.
+        try await waitUntil { relaunched.documents[0].hasStartedLoading }
         await finishLoading(workspace, relaunched)
     }
 }

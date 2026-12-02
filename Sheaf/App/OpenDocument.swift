@@ -34,6 +34,9 @@ final class OpenDocument: Identifiable {
     var pendingHighlightID: UUID?
     /// A page (0-based) to go to once the reader is on screen.
     var pendingPageIndex: Int?
+    /// Find (⌘F) was chosen while the PDF was still opening: its search
+    /// bar opens once the reader is on screen.
+    var isSearchPending = false
 
     @ObservationIgnored let entry: LibraryEntry
     @ObservationIgnored private let library: LibraryStore
@@ -75,6 +78,18 @@ final class OpenDocument: Identifiable {
     func loadIfNeeded() {
         guard loadTask == nil else { return }
         loadTask = Task { await load() }
+    }
+
+    /// Starts loading in the background before it's shown (a tab not yet
+    /// clicked), if its file is on this Mac. One still in iCloud waits
+    /// until it's shown, so nothing downloads that wasn't asked for.
+    /// Returns whether it started.
+    func preloadIfOnThisMac() -> Bool {
+        guard loadTask == nil, !isClosed,
+              let url = library.resolveFile(for: entry), cloud.status(of: url) == .local
+        else { return false }
+        loadIfNeeded()
+        return true
     }
 
     /// Waits until loading has finished (or stopped because the PDF was closed).

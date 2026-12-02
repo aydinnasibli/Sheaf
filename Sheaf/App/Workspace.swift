@@ -18,11 +18,14 @@ final class Workspace {
     private(set) var selectedID: UUID? {
         didSet {
             if selectedID == nil { isFocusMode = false }
-            // Each PDF loads the first time it's shown, so the ones reopened
-            // at launch don't all load at once.
+            // The PDF shown loads first, so the ones reopened at launch don't
+            // all load at once; the other tabs follow (see `preloadTabs`).
             selectedDocument?.loadIfNeeded()
+            if selectedID != nil { preloadTabs() }
         }
     }
+    /// Loading the other tabs in the background (see `preloadTabs`).
+    @ObservationIgnored private var preloading: Task<Void, Never>?
     /// Incremented by Find / Search Library (⌘F, ⌘K) to focus the library's search field.
     var librarySearchRequest = 0
     /// The main window: its side panels and focus mode. Each PDF window has its own.
@@ -252,6 +255,20 @@ final class Workspace {
         persist()
     }
 
+    /// Once the PDF on screen has loaded, the other tabs load in the
+    /// background, one at a time, so switching to one shows it at once,
+    /// without a moment of loading and the header changing as it ends.
+    private func preloadTabs() {
+        guard preloading == nil else { return }
+        preloading = Task { [weak self] in
+            await self?.selectedDocument?.waitUntilLoaded()
+            while !Task.isCancelled, let next = self?.documents.first(where: { $0.preloadIfOnThisMac() }) {
+                await next.waitUntilLoaded()
+            }
+            self?.preloading = nil
+        }
+    }
+
     /// Cycles library → open PDFs → library (Control-Tab).
     func selectNext() { step(by: 1) }
     func selectPrevious() { step(by: -1) }
@@ -283,6 +300,8 @@ final class Workspace {
            documents.contains(where: { $0.id == selected }) {
             selectedID = selected
         }
+        // With the library on screen too, so the tabs are ready when clicked.
+        preloadTabs()
     }
 
     private func persist() {

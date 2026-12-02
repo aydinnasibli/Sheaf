@@ -20,6 +20,8 @@ final class ReaderWindow {
     let panels: ReaderPanels
     /// Focus mode: only the page, full screen, with the side panels hidden.
     var isFocusMode = false
+    /// The reader's header as last laid out in this window.
+    var header = HeaderLayout()
     /// The window's undo manager, so removing a PDF from its own window can
     /// be undone in the main window after that window has closed.
     @ObservationIgnored weak var undoManager: UndoManager?
@@ -32,6 +34,15 @@ final class ReaderWindow {
     }
 
     var isMain: Bool { kind == .main }
+}
+
+/// Sizes the reader's header is laid out from (see `ReaderLayout`): the
+/// window's width, and the controls that never shrink, as last measured.
+/// The window keeps them, so each PDF shown in it starts from them.
+struct HeaderLayout: Equatable {
+    var width: CGFloat = 1280
+    var penPickerWidth: CGFloat = 135
+    var controlsWidth: CGFloat = 180
 }
 
 /// The reading window in front: the key window, or the window that the key

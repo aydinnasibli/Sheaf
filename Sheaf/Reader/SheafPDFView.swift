@@ -119,6 +119,21 @@ final class SheafPDFView: PDFView {
     /// Light or Dark Mode changed (dark pages follow it).
     var onAppearanceChange: (() -> Void)?
 
+    /// Coming on screen (another tab, say), the keys go to the page: arrows
+    /// and Page Down scroll it, 1–4 highlight. Unless something else in the
+    /// window has them, like a search field. After SwiftUI has finished
+    /// putting the window together, which may move the keys itself.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window = self.window,
+                  window.firstResponder === window || window.firstResponder == nil
+            else { return }
+            window.makeFirstResponder(self)
+        }
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         onAppearanceChange?()

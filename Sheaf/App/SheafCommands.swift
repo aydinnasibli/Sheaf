@@ -119,12 +119,16 @@ struct SheafCommands: Commands {
                 Button("Find\u{2026}") {
                     if let reader {
                         reader.searchFocusRequest += 1
+                    } else if let document {
+                        // Still opening (a big PDF, or one coming from
+                        // iCloud): its search bar opens once it's on screen.
+                        document.isSearchPending = true
                     } else if isLibraryInFront {
                         workspace.librarySearchRequest += 1
                     }
                 }
                 .keyboardShortcut("f")
-                .disabled(reader == nil && !isLibraryInFront)
+                .disabled(document == nil && !isLibraryInFront)
                 Button("Search Library") {
                     WindowRouter.shared.showLibrary()
                     workspace.librarySearchRequest += 1

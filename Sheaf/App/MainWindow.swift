@@ -17,8 +17,9 @@ struct MainWindow: View {
             }
             Group {
                 if let document = workspace.selectedDocument {
+                    // One reader for every tab, so its header stays put when
+                    // switching; the reader starts its page fresh for each PDF.
                     ReaderScreen(document: document)
-                        .id(document.id)
                 } else {
                     LibraryScreen()
                 }

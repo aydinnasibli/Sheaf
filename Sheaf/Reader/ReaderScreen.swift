@@ -116,11 +116,14 @@ struct ReaderLayout: View {
     @Environment(\.undoManager) private var undoManager
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(ReaderModel.darkPagesKey) private var darkPages = false
-    @State private var width: CGFloat = 1280
     @State private var pageEntry = ""
     @FocusState private var isSearchFocused: Bool
 
     private var isFocusMode: Bool { readerWindow.isFocusMode }
+    /// The reader's width, as last laid out in this window. Kept by the
+    /// window, not here, so a PDF coming on screen (another tab, say) lays
+    /// its header out at the right width at once, not twice.
+    private var width: CGFloat { readerWindow.header.width }
     /// The side panels sit beside the page when there's room; in a narrow
     /// window their buttons show them over the page instead.
     private var panels: ReaderPanels { readerWindow.panels }
@@ -144,9 +147,9 @@ struct ReaderLayout: View {
     private var showsFocusButton: Bool { width >= 860 || isFocusMode }
     private var showsSearchButton: Bool { width >= 760 }
     /// The highlighters and the controls on the right at their full size
-    /// (they never shrink), as last laid out.
-    @State private var penPickerWidth: CGFloat = 135
-    @State private var controlsWidth: CGFloat = 180
+    /// (they never shrink), as last laid out in this window.
+    private var penPickerWidth: CGFloat { readerWindow.header.penPickerWidth }
+    private var controlsWidth: CGFloat { readerWindow.header.controlsWidth }
     /// About ten characters of the title.
     private static let minimumTitleWidth: CGFloat = 90
     /// The title gets the header's spare room: the window less the traffic
@@ -159,6 +162,17 @@ struct ReaderLayout: View {
     }
 
     var body: some View {
+        content
+            // Each PDF starts fresh: its page, panels, searches and the work
+            // it starts on screen…
+            .id(document.id)
+            // …but the header stays. Switching tabs changes what's in it,
+            // without building it again, so it doesn't jump.
+            .navigationTitle(model.title)
+            .toolbar { header }
+    }
+
+    private var content: some View {
         HStack(spacing: 0) {
             if panels.isBeside(.pages) && !isFocusMode {
                 PageStrip(model: model)
@@ -182,12 +196,10 @@ struct ReaderLayout: View {
         }
         .overlay(alignment: .top) { Hairline() }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
-            width = $0
+            readerWindow.header.width = $0
             panels.setWidth($0)
         }
         .onChange(of: isFocusMode) { panels.closeOverlay() }
-        .navigationTitle(model.title)
-        .toolbar { header }
         .task(id: model.searchQuery) {
             // Wait for a pause in typing before searching.
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
@@ -229,6 +241,13 @@ struct ReaderLayout: View {
                 model.activePen = nil
                 return true
             }
+        }
+        .task(id: document.isSearchPending) {
+            // Find (⌘F) while the PDF was still opening: search now.
+            guard document.isSearchPending else { return }
+            document.isSearchPending = false
+            await Task.yield()
+            model.searchFocusRequest += 1
         }
         .task(id: document.pendingHighlightID) {
             // Opened from a highlight in the library: scroll to it.
@@ -356,7 +375,7 @@ struct ReaderLayout: View {
         ToolbarItem(placement: .principal) {
             PenPicker(model: model, compact: !showsPenNames, showsPickedName: showsPickedPenName)
                 .fixedSize()
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { penPickerWidth = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { readerWindow.header.penPickerWidth = $0 }
         }
         .plainBackground()
 
@@ -394,7 +413,7 @@ struct ReaderLayout: View {
                 }
             }
             .fixedSize()
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { controlsWidth = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { readerWindow.header.controlsWidth = $0 }
         }
         .plainBackground()
     }
