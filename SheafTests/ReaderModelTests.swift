@@ -55,7 +55,7 @@ struct ReaderModelTests {
         try await search(model, for: "fox")
         try #require(model.searchResults.count == 3)
 
-        model.selectNextResult()
+        // The first match shows as soon as it's found.
         #expect(model.selectedResultID == 0)
         model.selectNextResult()
         model.selectNextResult()
@@ -64,6 +64,99 @@ struct ReaderModelTests {
         #expect(model.selectedResultID == 0)
         model.selectPreviousResult()
         #expect(model.selectedResultID == 2)
+    }
+
+    /// A reader in a window, so the page view has a size and pages on screen.
+    private func readerInWindow(pages: [String], layout: ReaderModel.PageLayout) throws -> (ReaderModel, NSWindow) {
+        // A throwaway preferences domain, so tests never change the app's
+        // saved layout, and pages fill the window's width.
+        let preferences = try #require(UserDefaults(suiteName: "SheafTests.\(UUID().uuidString)"))
+        let model = ReaderModel(document: TestPDF.make(pages: pages), entry: nil, store: nil, fileURL: nil, preferences: preferences)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        // Otherwise closing it frees it a second time.
+        window.isReleasedWhenClosed = false
+        window.contentView = model.pdfView
+        model.layout = layout
+        model.pdfView.layoutSubtreeIfNeeded()
+        model.restoreReadingPosition()
+        return (model, window)
+    }
+
+    /// The part of the page view the find bar doesn't cover.
+    private func clearOfFindBar(_ view: NSView) -> CGRect {
+        var clear = view.bounds
+        clear.size.height -= FindBar.coveredHeight
+        if view.isFlipped { clear.origin.y += FindBar.coveredHeight }
+        return clear
+    }
+
+    @Test(arguments: [ReaderModel.PageLayout.scroll, .single])
+    func searchShowsTheFirstMatchFromThePageOnScreen(layout: ReaderModel.PageLayout) async throws {
+        let (model, window) = try readerInWindow(pages: ["fox", "nothing", "nothing", "fox", "nothing", "fox"], layout: layout)
+        defer { window.close() }
+        model.goToPage(number: 3)
+
+        try await search(model, for: "fox")
+
+        let selected = try #require(model.selectedResultID.map { model.searchResults[$0] })
+        #expect(selected.pageIndex == 3, "Not the match on page 1, which is behind her")
+        let page = try #require(model.document.page(at: 3))
+        let match = try #require(selected.selection).bounds(for: page)
+        #expect(clearOfFindBar(model.pdfView).contains(model.pdfView.convert(match, from: page)))
+        // PDFKit knows the page moved, so the page number and progress follow.
+        #expect(model.currentPageIndex == 3)
+    }
+
+    @Test func withNoMatchFurtherOnSearchShowsTheFirstMatch() async throws {
+        let (model, window) = try readerInWindow(pages: ["fox", "nothing", "nothing", "nothing"], layout: .single)
+        defer { window.close() }
+        model.goToPage(number: 3)
+
+        try await search(model, for: "fox")
+
+        #expect(model.selectedResultID == 0)
+        #expect(model.currentPageIndex == 0)
+    }
+
+    /// Filling the width, the test PDF's line is far enough down its page
+    /// for the page to start at the top of the view; with the whole page
+    /// fitting, it's too close to the top and comes to the middle instead.
+    @Test(arguments: [false, true])
+    func aMatchAtTheTopOfAPageShowsBelowTheFindBar(fitsWholePage: Bool) async throws {
+        // The test PDF's line is near the top of the page, where PDFKit's
+        // own go(to:) would leave it, under the find bar.
+        let (model, window) = try readerInWindow(pages: Array(repeating: "nothing", count: 8) + ["zebra", "nothing"], layout: .scroll)
+        defer { window.close() }
+        if fitsWholePage { model.zoomToFit() }
+        model.isSearchBarVisible = true
+
+        try await search(model, for: "zebra")
+
+        let result = try #require(model.selectedResultID.map { model.searchResults[$0] })
+        let page = try #require(model.document.page(at: 8))
+        let match = model.pdfView.convert(try #require(result.selection).bounds(for: page), from: page)
+        #expect(clearOfFindBar(model.pdfView).contains(match))
+        if !fitsWholePage {
+            #expect(model.currentPageIndex == 8, "The page shown starts at its top, not at the end of the page before")
+        }
+    }
+
+    @Test func backReturnsToWhereTheSearchStartedNotToEachMatch() async throws {
+        let pages = ["start"] + Array(repeating: "nothing", count: 3) + ["zebra", "nothing", "nothing", "zebra", "nothing"]
+        let (model, window) = try readerInWindow(pages: pages, layout: .single)
+        defer { window.close() }
+
+        // Typing "zeb", then "zebra": each shows the first match.
+        try await search(model, for: "zeb")
+        try await search(model, for: "zebra")
+        #expect(model.currentPageIndex == 4)
+        model.selectNextResult()
+        #expect(model.currentPageIndex == 7)
+
+        #expect(model.backPageNumber == 1)
+        model.goBack()
+        #expect(model.currentPageIndex == 0)
+        #expect(!model.canGoBack)
     }
 
     @Test func snippetShowsTheLineWithTheMatchInBold() async throws {

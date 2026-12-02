@@ -271,7 +271,7 @@ struct ReaderLayout: View {
                 ZStack {
                     if model.isSearchBarVisible {
                         FindBar(model: model, isFocused: $isSearchFocused)
-                            .padding(.top, 12)
+                            .padding(.top, FindBar.topGap)
                             .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                     }
                 }

@@ -8,6 +8,13 @@ struct FindBar: View {
     @Bindable var model: ReaderModel
     var isFocused: FocusState<Bool>.Binding
 
+    static let height: CGFloat = 40
+    /// The gap between the top of the pages and the bar.
+    static let topGap: CGFloat = 12
+    /// How far down the pages the bar reaches, with a little room below
+    /// it: a match shown higher up would be hidden under the bar.
+    static let coveredHeight = topGap + height + 12
+
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
@@ -42,7 +49,7 @@ struct FindBar: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 6)
-        .frame(height: 40)
+        .frame(height: Self.height)
         .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.control, lineWidth: 1))
         .shadow(color: Theme.floatingShadow, radius: 12, y: 4)

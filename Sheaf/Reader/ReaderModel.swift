@@ -238,6 +238,13 @@ final class ReaderModel {
     /// The last page PDFKit has searched. Matches on scanned pages after it
     /// wait, so the list fills in document order.
     @ObservationIgnored private var searchedThroughPage = -1
+    /// While set, the first match on this page or after it is shown as soon
+    /// as it's found, so the page moves to it as she types.
+    @ObservationIgnored private var firstMatchFromPage: Int?
+    /// Where the last search match shown left the page. Until she moves
+    /// away from there, showing another match adds no place to Back: Back
+    /// returns to where she was before the search, not to each match.
+    @ObservationIgnored private var searchLanding: PDFDestination?
     @ObservationIgnored private var lastResultsUpdate = ContinuousClock.now
     /// Snippets made so far; each is made when its row first shows.
     @ObservationIgnored private var snippets: [MatchKey: AttributedString] = [:]
@@ -478,8 +485,12 @@ final class ReaderModel {
     func rememberPlace() {
         // Where it lands doesn't count as read yet.
         progress.jumpStarting()
-        guard hasRestoredPosition, let here = pdfView.currentDestination else { return }
-        backPlaces.append(here)
+        if let here = pdfView.currentDestination { addBackPlace(here) }
+    }
+
+    private func addBackPlace(_ place: PDFDestination) {
+        guard hasRestoredPosition else { return }
+        backPlaces.append(place)
         if backPlaces.count > 50 { backPlaces.removeFirst() }
         forwardPlaces.removeAll()
     }
@@ -1173,6 +1184,7 @@ final class ReaderModel {
         snippets = [:]
         searchedThroughPage = -1
         selectedResultID = nil
+        firstMatchFromPage = nil
         hasMoreResults = false
         pdfView.highlightedSelections = nil
         markRecognizedMatches()
@@ -1182,6 +1194,8 @@ final class ReaderModel {
             return
         }
         isSearching = true
+        firstMatchFromPage = pdfView.visiblePages.map { document.index(for: $0) }.min()
+            ?? pdfView.currentPage.map { document.index(for: $0) } ?? 0
         for page in scannedPages.recognized.values {
             addRecognizedMatches(on: page)
         }
@@ -1197,21 +1211,36 @@ final class ReaderModel {
 
     func selectResult(id: SearchResult.ID) {
         guard searchResults.indices.contains(id) else { return }
-        // Back returns to where the search started, not to each match.
-        if selectedResultID == nil { rememberPlace() } else { progress.jumpStarting() }
         let result = searchResults[id]
         selectedResultID = id
+        firstMatchFromPage = nil
+        // Where it lands doesn't count as read yet.
+        progress.jumpStarting()
+        let here = pdfView.currentDestination
+        var moved = false
         switch result.match {
         case .text(let selection):
+            if let page = selection.pages.first {
+                moved = pdfView.reveal(selection.bounds(for: page), on: page, coveredHeight: FindBar.coveredHeight)
+            }
             pdfView.setCurrentSelection(selection, animate: true)
-            pdfView.go(to: selection)
         case .recognized(let rect, _):
             pdfView.clearSelection()
             if let page = document.page(at: result.pageIndex) {
-                pdfView.go(to: rect.insetBy(dx: 0, dy: -40), on: page)
+                moved = pdfView.reveal(rect, on: page, coveredHeight: FindBar.coveredHeight)
             }
         }
+        if moved {
+            if let here, searchLanding.map({ !Self.isSamePlace($0, here) }) ?? true {
+                addBackPlace(here)
+            }
+            searchLanding = pdfView.currentDestination
+        }
         markRecognizedMatches()
+    }
+
+    private static func isSamePlace(_ one: PDFDestination, _ other: PDFDestination) -> Bool {
+        one.page == other.page && abs(one.point.x - other.point.x) < 2 && abs(one.point.y - other.point.y) < 2
     }
 
     func selectNextResult() {
@@ -1347,6 +1376,19 @@ final class ReaderModel {
         let selections = searchResults.compactMap(\.selection)
         pdfView.highlightedSelections = selections.isEmpty ? nil : selections
         markRecognizedMatches()
+        showFirstMatchIfWaiting()
+    }
+
+    /// Shows the first match from the page she was on as soon as it's
+    /// found, so the page moves to it as she types. If there's none from
+    /// there to the end, once the whole PDF is searched, the first match.
+    private func showFirstMatchIfWaiting() {
+        guard let start = firstMatchFromPage, selectedResultID == nil, !searchResults.isEmpty else { return }
+        if let first = searchResults.first(where: { $0.pageIndex >= start }) {
+            selectResult(id: first.id)
+        } else if !isSearching {
+            selectResult(id: 0)
+        }
     }
 
     /// Marks the listed matches on scanned pages, which PDFKit can't highlight.

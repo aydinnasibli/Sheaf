@@ -196,6 +196,78 @@ final class SheafPDFView: PDFView {
         }
         super.keyDown(with: event)
     }
+
+    /// Scrolls so `rect` on `page` (in page coordinates) is in view, leaving
+    /// out the top `coveredHeight` points, where the find bar floats over
+    /// the pages. If it isn't in that part of the view already, it comes to
+    /// the middle of it. (PDFKit's `go(to:)` puts it at the very top, under
+    /// the find bar.) Returns whether the page moved.
+    @discardableResult
+    func reveal(_ rect: CGRect, on page: PDFPage, coveredHeight: CGFloat) -> Bool {
+        var moved = false
+        // Pages shown one (or one pair) at a time: turn to its page first.
+        if displayMode == .singlePage || displayMode == .twoUp, !visiblePages.contains(page) {
+            go(to: page)
+            layoutDocumentView()
+            moved = true
+        }
+        guard !isClear(rect, on: page, coveredHeight: coveredHeight) else { return moved }
+        guard let clip = documentView?.enclosingScrollView?.contentView else {
+            go(to: rect, on: page)
+            return true
+        }
+
+        // Where the view would be with it in the middle of the clear part.
+        let clear = clip.convert(clearPart(coveredHeight), from: self)
+        let target = clip.convert(convert(rect, from: page), from: self)
+        var wanted = clip.bounds
+        wanted.origin.y += target.midY - clear.midY
+        if target.minX < clear.minX || target.maxX > clear.maxX {
+            wanted.origin.x += target.midX - clear.midX
+        }
+        wanted = clip.constrainBoundsRect(wanted)
+
+        // If that shows the end of the page before, that page would count
+        // as the one on screen. Start at the top of this page instead, if
+        // it's clear of the find bar there too.
+        var startsAtPageTop = false
+        let pageFrame = clip.convert(convert(page.bounds(for: displayBox), from: page), from: self)
+        let pageTop = clip.isFlipped ? pageFrame.minY : pageFrame.maxY
+        let wantedTop = clip.isFlipped ? wanted.minY : wanted.maxY
+        if clip.isFlipped ? wantedTop < pageTop : wantedTop > pageTop {
+            let atPageTop = wanted.offsetBy(dx: 0, dy: pageTop - wantedTop)
+            let clearThere = clear.offsetBy(dx: atPageTop.minX - clip.bounds.minX, dy: atPageTop.minY - clip.bounds.minY)
+            // It can scroll there (rounded to the screen's pixels), unless
+            // the page is the last and shorter than the view.
+            let allowed = clip.constrainBoundsRect(atPageTop)
+            if clearThere.contains(target), abs(allowed.minY - atPageTop.minY) < 1 {
+                wanted = allowed
+                startsAtPageTop = true
+            }
+        }
+        guard wanted.origin != clip.bounds.origin else { return moved }
+
+        // PDFKit scrolls there, not the clip view, so it knows which page is
+        // on screen now: the place on a page at the view's top-left corner.
+        let corner = convert(CGPoint(x: wanted.minX, y: clip.isFlipped ? wanted.minY : wanted.maxY), from: clip)
+        let cornerPage = startsAtPageTop ? page : self.page(for: corner, nearest: true) ?? page
+        go(to: PDFDestination(page: cornerPage, at: convert(corner, to: cornerPage)))
+        return true
+    }
+
+    /// The part of the view the find bar doesn't cover, in view coordinates.
+    private func clearPart(_ coveredHeight: CGFloat) -> CGRect {
+        var clear = bounds
+        clear.size.height = max(bounds.height - coveredHeight, 1)
+        if isFlipped { clear.origin.y += coveredHeight }
+        // Not under a scroll bar, either.
+        guard let clip = documentView?.enclosingScrollView?.contentView else { return clear }
+        return clear.intersection(convert(clip.bounds, from: clip))
+    }
+
+    private func isClear(_ rect: CGRect, on page: PDFPage, coveredHeight: CGFloat) -> Bool {
+        clearPart(coveredHeight).contains(convert(rect, from: page))
+    }
 }
 
 /// The box being dragged out, in the highlighter's color.
