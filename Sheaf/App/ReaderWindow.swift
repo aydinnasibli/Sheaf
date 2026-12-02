@@ -75,12 +75,27 @@ final class FrontReaderWindow {
 
     private init() {
         let center = NotificationCenter.default
+        // The window that became key is the one in front. It's taken from
+        // the notification: asked then, AppKit can still say no window is
+        // key while Sheaf is coming to the front, and the menus would stay
+        // off (Find, ⌘F, did nothing).
+        observers.append(center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] notification in
+            nonisolated(unsafe) let window = notification.object as? NSWindow
+            MainActor.assumeIsolated { self?.update(key: window) }
+        })
         // A window that's going away, or no longer key, isn't the one in
         // front, even if AppKit hasn't picked the next one yet.
-        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
+        for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
-                let leaving = name == NSWindow.didBecomeKeyNotification ? nil : (notification.object as AnyObject?).map(ObjectIdentifier.init)
+                let leaving = (notification.object as AnyObject?).map(ObjectIdentifier.init)
                 MainActor.assumeIsolated { self?.update(leaving: leaving) }
+            })
+        }
+        // Looked at again once Sheaf has come to the front, or gone behind
+        // another app, when AppKit's answer has settled.
+        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.update() }
             })
         }
         observers.append(center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] notification in
@@ -109,8 +124,10 @@ final class FrontReaderWindow {
         update()
     }
 
-    private func update(leaving: ObjectIdentifier? = nil) {
-        var key = NSApp.keyWindow
+    /// Works out the window in front: `key`, the window that just became
+    /// key, or else the one AppKit says is key, unless it's `leaving`.
+    private func update(key becameKey: NSWindow? = nil, leaving: ObjectIdentifier? = nil) {
+        var key = becameKey ?? NSApp.keyWindow
         if let current = key, ObjectIdentifier(current) == leaving { key = nil }
         let found = key.flatMap(readingWindow(owning:)).flatMap { owner in
             windows.lazy.compactMap(\.state).first { $0.nsWindow === owner }
