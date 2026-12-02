@@ -210,7 +210,7 @@ struct PDFWindowTests {
         #expect(relaunched.documents.map(\.hasStartedLoading) == [true, false, false])
 
         // macOS reopens the supplement's window, which takes it back. The
-        // appendix's window doesn't come back: it stays under "Open now".
+        // appendix's window doesn't come back: it stays in a tab of the main window.
         #expect(relaunched.ownWindowDidAppear(supplement.id))
         #expect(relaunched.documents.map(\.id) == [paper.id, appendix.id])
         #expect(relaunched.windowedDocuments.map(\.id) == [supplement.id])

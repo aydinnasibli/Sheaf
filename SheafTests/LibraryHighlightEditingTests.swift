@@ -113,7 +113,7 @@ struct LibraryHighlightEditingTests {
         let id = record.id
         step { workspace.setAnswer("Found it", isAnswered: true, forHighlight: id, undoManager: libraryUndo) }
 
-        // Deleted on the Highlights page while the PDF is open under "Open now".
+        // Deleted on the Highlights page while the PDF is open in a tab.
         step { workspace.deleteHighlight(id: id, undoManager: libraryUndo) }
         #expect(reader.highlight(id: id) == nil)
         #expect(annotations(of: id, in: reader.document).isEmpty)

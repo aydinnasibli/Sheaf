@@ -4,12 +4,12 @@ import PDFKit
 import SwiftUI
 
 /// Sheaf's main window shows either the library or one open PDF. Several
-/// PDFs can be open at once; they're listed under "Open now" in the library,
+/// PDFs can be open at once; each has a tab (see `OpenTabs`),
 /// and Control-Tab switches between them. A PDF can also have its own
 /// window, to read two side by side; it's then in that window only.
 @Observable
 final class Workspace {
-    /// The PDFs in the main window, listed under "Open now".
+    /// The PDFs in the main window, each with a tab (see `OpenTabs`).
     private(set) var documents: [OpenDocument] = []
     /// The PDFs in their own windows (see `PDFWindow`), in the order they
     /// were opened. Each is in one window only, so not in `documents`.
@@ -150,7 +150,7 @@ final class Workspace {
 
     /// Opens a PDF in its own window, to read it beside another. A PDF
     /// that's open in the main window moves out of it, and out of its
-    /// "Open now" list, keeping its place; one already in its own window
+    /// tabs, keeping its place; one already in its own window
     /// comes to the front.
     func openInNewWindow(_ entry: LibraryEntry) {
         if windowedDocument(id: entry.id) == nil {
@@ -271,7 +271,7 @@ final class Workspace {
     /// PDFs that were in their own windows join the main window's list for
     /// now. macOS reopens their windows, and each window takes its PDF back
     /// (`ownWindowDidAppear`); any it doesn't reopen (if the Mac is set to
-    /// close windows when quitting, say) stay under "Open now".
+    /// close windows when quitting, say) stay in the main window's tabs.
     func restore() {
         let saved = (preferences.stringArray(forKey: Self.openKey) ?? []) + (preferences.stringArray(forKey: Self.windowedKey) ?? [])
         for id in saved.compactMap(UUID.init(uuidString:)) where !isOpen(id) {

@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 
 /// One of Sheaf's windows for reading: the main window (the library, or a
-/// PDF from its "Open now" list) or a PDF's own window, opened to read two
+/// PDF from its tabs) or a PDF's own window, opened to read two
 /// PDFs side by side. Each has its own side panels and its own focus mode,
 /// and the menu bar acts on the one in front (see `SheafCommands`).
 @Observable
